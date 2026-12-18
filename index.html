@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Insteel Attendance</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#22313F">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Attendance">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: single-column phone tool — header clock, HO/Site + employee, status, IN / OUT / VISIT, today's log */
+:root{
+  --bg:#EEF1F4; --card:#FFFFFF; --ink:#18212B; --muted:#5E6B78; --line:#D7DDE3;
+  --steel:#22313F; --in:#14855B; --out:#E07B12; --out-ink:#1B1205; --visit:#2F5FD0;
+  --warn:#B4231F; --chip:#E3E8ED; --scrim:rgba(12,18,24,.72);
+  --display:'Barlow Condensed','Arial Narrow',Arial,sans-serif;
+  --body:'Barlow',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0F151B; --card:#18212B; --ink:#E8EDF2; --muted:#9AA7B4; --line:#2A3743;
+  --steel:#0B1117; --in:#1FA374; --out:#F0902E; --visit:#5B86F0; --warn:#F26B66; --chip:#22303C; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 var(--body);-webkit-text-size-adjust:100%}
+.top{background:var(--steel);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) max(18px,env(safe-area-inset-right,0px)) 18px max(18px,env(safe-area-inset-left,0px))}
+.brand{display:flex;justify-content:space-between;font:600 13px var(--body);letter-spacing:.12em;text-transform:uppercase;opacity:.8}
+.clock{font:700 56px/1 var(--display);margin-top:10px;font-variant-numeric:tabular-nums}
+.clock small{font:500 20px var(--mono);opacity:.7;margin-left:4px}
+.date{font-size:15px;opacity:.8;margin-top:4px}
+main{padding:16px max(16px,env(safe-area-inset-right,0px)) calc(28px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:grid;gap:14px;max-width:520px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.label{font:600 12px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;margin-bottom:12px}
+.seg button{border:0;border-radius:9px;padding:11px 6px;font:700 17px var(--display);letter-spacing:.05em;background:none;color:var(--muted);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--steel);color:#fff}
+.who{display:flex;align-items:center;gap:12px}
+.avatar{flex:none;width:46px;height:46px;border-radius:50%;background:var(--chip);display:grid;place-items:center;font:700 18px var(--display)}
+.who .n{font-weight:700;font-size:19px}
+.who .c{font:500 13px var(--mono);color:var(--muted)}
+.link{background:none;border:0;color:var(--in);font:600 15px var(--body);padding:8px 0 8px 8px;margin-left:auto;cursor:pointer}
+input[type=search],input[type=password],input[type=text],select,textarea{width:100%;font:500 17px var(--body);padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+textarea{resize:vertical;min-height:70px}
+input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--out);outline-offset:2px}
+.results{list-style:none;margin:8px 0 0;padding:0;max-height:300px;overflow:auto}
+.results li button{width:100%;text-align:left;display:flex;gap:10px;align-items:baseline;background:none;border:0;border-bottom:1px solid var(--line);padding:12px 4px;font:500 17px var(--body);color:var(--ink);cursor:pointer}
+.results li button span{font:500 13px var(--mono);color:var(--muted);min-width:64px}
+.status{display:grid;gap:10px}
+.st{display:flex;gap:10px;align-items:flex-start}
+.dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--muted);margin-top:5px}
+.dot.ok{background:var(--in)} .dot.bad{background:var(--warn)} .dot.wait{background:var(--out);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dot.wait{animation:none}}
+.st .t{font-weight:600} .st .s{font:500 13px var(--mono);color:var(--muted);word-break:break-word}
+.punch{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pbtn{border:0;border-radius:16px;padding:22px 10px 18px;font:700 30px/1 var(--display);letter-spacing:.04em;cursor:pointer;display:grid;gap:6px;justify-items:center}
+.pbtn small{font:600 13px var(--body);opacity:.85}
+.pbtn:active{transform:scale(.97)}
+.pbtn.in{background:var(--in);color:#fff} .pbtn.out{background:var(--out);color:var(--out-ink)}
+.pbtn.visit{grid-column:1/-1;background:var(--visit);color:#fff;font-size:24px;padding:16px 10px 14px}
+.pbtn.visit.open{background:transparent;color:var(--visit);box-shadow:inset 0 0 0 3px var(--visit)}
+.pbtn[disabled]{opacity:.35;cursor:not-allowed}
+.pbtn.in.suggest{box-shadow:0 0 0 4px var(--bg),0 0 0 7px var(--in)} .pbtn.out.suggest{box-shadow:0 0 0 4px var(--bg),0 0 0 7px var(--out)}
+.hint{font-size:14px;color:var(--muted);text-align:center;margin:10px 0 0}
+.notice{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 0}
+.msg{border-radius:12px;padding:12px 14px;font-weight:500}
+.msg.err{background:color-mix(in srgb,var(--warn) 14%,var(--card));color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
+.done{text-align:center;padding:22px 16px}
+.done .big{font:700 32px var(--display)}
+.done .tick{width:64px;height:64px;border-radius:50%;margin:0 auto 10px;display:grid;place-items:center;font:700 34px var(--display);color:#fff}
+.done p{margin:6px 0;color:var(--muted)} .done .addr{color:var(--ink);font-weight:500}
+.btn2{background:var(--chip);color:var(--ink);border:0;border-radius:10px;padding:12px 20px;font:600 16px var(--body);cursor:pointer}
+.btnP{background:var(--visit);color:#fff;border:0;border-radius:12px;padding:14px 20px;font:700 20px var(--display);letter-spacing:.04em;cursor:pointer;width:100%}
+.log{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.log li{display:flex;gap:10px;align-items:center;font-size:15px}
+.log .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{flex:none;font:700 12px var(--display);letter-spacing:.06em;padding:3px 8px;border-radius:6px;color:#fff}
+.tag.IN{background:var(--in)} .tag.OUT{background:var(--out);color:var(--out-ink)} .tag.VISIT{background:var(--visit)}
+.log time{font:500 14px var(--mono);margin-left:auto;color:var(--muted)}
+.spin{display:inline-block;width:18px;height:18px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .7s linear infinite;vertical-align:-3px}
+@keyframes r{to{transform:rotate(360deg)}}
+/* hidden camera: stream runs, nothing is shown */
+#video{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+/* modal */
+.modal{position:fixed;inset:0;background:var(--scrim);display:grid;place-items:end center;z-index:20;padding:16px max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+@media (min-width:600px){.modal{place-items:center}}
+.sheet{background:var(--card);color:var(--ink);border-radius:18px;padding:22px 20px;width:100%;max-width:480px;display:grid;gap:14px;max-height:calc(100% - 20px);overflow:auto}
+.sheet h2{margin:0;font:700 26px var(--display)}
+.sheet p{margin:0;color:var(--muted)}
+.perm{display:grid;gap:10px}
+.perm div{display:flex;gap:12px;align-items:center;font-weight:600}
+.perm .ic{flex:none;width:40px;height:40px;border-radius:12px;background:var(--chip);display:grid;place-items:center}
+.perm .ic svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:2}
+.perm .ok{color:var(--in)} .perm .no{color:var(--warn)}
+.steps{margin:0;padding-left:20px;color:var(--ink);font-size:15px;display:grid;gap:4px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field{display:grid;gap:6px}
+.field label{font:600 13px var(--body);color:var(--muted)}
+[hidden]{display:none!important}
+.install{display:grid;gap:10px;border:1px dashed var(--line);border-radius:14px;padding:14px}
+.install b{font:700 18px var(--display);letter-spacing:.02em}
+.install p{font-size:14px}
+.code{font:500 12px var(--mono);color:var(--muted);word-break:break-all}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span>Insteel · Attendance</span><span id="net"></span></div>
+  <div class="clock" id="clock">--:--<small id="sec">--</small></div>
+  <div class="date" id="date"></div>
+</header>
+
+<main>
+  <div id="error" class="msg err" hidden></div>
+
+  <section class="card">
+    <div class="label">Employee</div>
+    <div class="seg" role="group" aria-label="Work location">
+      <button type="button" id="segHO" aria-pressed="false">HO</button>
+      <button type="button" id="segSITE" aria-pressed="false">SITE</button>
+    </div>
+    <div id="loadingEmp"><span class="spin"></span>&nbsp; Loading employee lists…</div>
+    <div class="who" id="whoSel" hidden>
+      <div class="avatar" id="initials">–</div>
+      <div style="min-width:0"><div class="n" id="whoName"></div><div class="c" id="whoCode"></div></div>
+      <button class="link" id="changeBtn" type="button">Change</button>
+    </div>
+    <div id="picker" hidden>
+      <input type="search" id="search" placeholder="Type name or INS number" autocomplete="off" aria-label="Search employee">
+      <ul class="results" id="results"></ul>
+    </div>
+  </section>
+
+  <section class="card" id="pinCard" hidden>
+    <div class="label">PIN</div>
+    <input type="password" inputmode="numeric" id="pin" placeholder="Enter PIN" autocomplete="off">
+  </section>
+
+  <section class="card status">
+    <div class="st"><span class="dot wait" id="camDot"></span><div><div class="t" id="camT">Camera: waiting for permission</div></div></div>
+    <div class="st"><span class="dot wait" id="locDot"></span><div><div class="t" id="locT">Location: waiting for permission</div><div class="s" id="locS"></div></div></div>
+  </section>
+
+  <section id="punchArea">
+    <div class="punch">
+      <button class="pbtn in" id="btnIn" type="button" disabled>IN<small>Start of day</small></button>
+      <button class="pbtn out" id="btnOut" type="button" disabled>OUT<small>End of day</small></button>
+      <button class="pbtn visit" id="btnVisit" type="button" disabled><span id="visitLbl">VISIT / MEETING</span><small id="visitSub">Site visit, client meeting, outside work</small></button>
+    </div>
+    <p class="hint" id="hint">Choose HO or SITE and pick your name.</p>
+    <p class="notice">A photo and your location are saved with every entry.</p>
+  </section>
+
+  <section class="card done" id="done" hidden>
+    <div class="tick" id="doneTick">✓</div>
+    <div class="big" id="doneTitle"></div>
+    <p id="doneWho"></p>
+    <p class="addr" id="doneAddr"></p>
+    <p id="doneWhere"></p>
+    <button class="btn2" id="backBtn" type="button">Done</button>
+  </section>
+
+  <section class="card" id="logCard" hidden>
+    <div class="label">Today on this phone</div>
+    <ul class="log" id="log"></ul>
+  </section>
+</main>
+
+<video id="video" playsinline muted autoplay aria-hidden="true"></video>
+<canvas id="canvas" hidden></canvas>
+
+<!-- Wrong link: page opened inside Google's frame, where camera can never work -->
+<div class="modal" id="wrongModal" role="dialog" aria-modal="true" hidden>
+  <div class="sheet">
+    <h2>Wrong link</h2>
+    <p>This page was opened through the Google Script link. Google blocks the camera there, so attendance cannot work.</p>
+    <p>Open the Insteel Attendance app link shared by HR (the one that does <b>not</b> start with script.google.com), or install the app from that link.</p>
+  </div>
+</div>
+
+<!-- Permission popup: blocks the app until camera + location are allowed -->
+<div class="modal" id="permModal" role="dialog" aria-modal="true" aria-labelledby="permTitle">
+  <div class="sheet">
+    <div class="install" id="installBox" hidden>
+      <b>Step 1 · Install the app</b>
+      <p id="installText">Install Insteel Attendance on this phone. It opens like a normal app from the home screen.</p>
+      <button class="btnP" id="installBtn" type="button" hidden>Install app</button>
+      <button class="btn2" id="skipInstall" type="button">Skip for now</button>
+    </div>
+    <h2 id="permTitle">Allow camera and location</h2>
+    <p id="permText">Attendance needs your camera and location. Without both, you cannot mark IN, OUT or VISIT.</p>
+    <div class="perm">
+      <div><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span><span>Camera</span><span id="pCam" style="margin-left:auto"></span></div>
+      <div><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span><span>Location (GPS on)</span><span id="pLoc" style="margin-left:auto"></span></div>
+    </div>
+    <ol class="steps" id="permSteps" hidden>
+      <li>Tap the lock icon (🔒) or ⋮ menu next to the web address.</li>
+      <li>Open <b>Site settings</b> / <b>Permissions</b>.</li>
+      <li>Set <b>Camera</b> and <b>Location</b> to <b>Allow</b>.</li>
+      <li>Turn on phone GPS / Location, then tap <b>Reload</b>.</li>
+    </ol>
+    <button class="btnP" id="permBtn" type="button" style="background:var(--in)">Allow access</button>
+    <button class="btn2" id="reloadBtn" type="button" hidden>Reload</button>
+    <p class="code" id="permDiag"></p>
+  </div>
+</div>
+
+<!-- Visit start popup -->
+<div class="modal" id="visitModal" role="dialog" aria-modal="true" aria-labelledby="visitTitle" hidden>
+  <form class="sheet" id="visitForm" novalidate>
+    <h2 id="visitTitle">Start visit / meeting</h2>
+    <div class="field"><label for="vPurpose">Purpose</label><select id="vPurpose" required></select></div>
+    <div class="field"><label for="vPlace">Place / project</label><select id="vPlace" required></select></div>
+    <div class="field" id="vOtherWrap" hidden><label for="vOther">Client / place name</label><input type="text" id="vOther" maxlength="100" placeholder="e.g. L&T office, Andheri"></div>
+    <div class="field"><label for="vNote">Note (optional)</label><textarea id="vNote" maxlength="300" placeholder="e.g. Inspection of erection work"></textarea></div>
+    <div id="vErr" class="msg err" hidden></div>
+    <div class="row2"><button class="btn2" type="button" id="vCancel">Cancel</button><button class="btnP" type="submit" id="vGo">Start visit</button></div>
+  </form>
+</div>
+
+<script>
+/* ==== SETTING: paste your Apps Script Web app URL (ends with /exec) between the quotes ==== */
+var API_URL = 'PASTE_WEB_APP_URL_HERE';
+/* ========================================================================================= */
+(function(){
+  // Calls the Apps Script backend. Works when hosted on any https site (camera allowed there).
+  function call(action, data, ok, fail){
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(API_URL)) { fail({message:'App not set up: API_URL is missing in Index.html.'}); return; }
+    fetch(API_URL, { method:'POST', body: JSON.stringify({ action:action, data:data }), redirect:'follow' })  // text/plain: no CORS preflight
+      .then(function(r){ if (!r.ok) throw new Error('Server error '+r.status); return r.json(); })
+      .then(function(res){ if (res && res.ok) ok(res.data); else fail({ message: (res && res.error) || 'Unknown error' }); })
+      .catch(function(e){ fail({ message: (e && e.message) || 'Failed to fetch' }); });
+  }
+  var S = { groups:{}, purposes:[], places:[], group:null, emp:null, pos:null, stream:null, camOk:false, camErr:null, locErr:null, busy:false, needPin:false };
+  var $ = function(id){ return document.getElementById(id); };
+  var store = {
+    get: function(k){ try { return JSON.parse(localStorage.getItem('ins_att4_'+k)); } catch(e){ return null; } },
+    set: function(k,v){ try { localStorage.setItem('ins_att4_'+k, JSON.stringify(v)); } catch(e){} }
+  };
+  var today = function(){ var d=new Date(); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); };
+  function showError(t){ var e=$('error'); e.textContent=t||''; e.hidden=!t; if(t) e.scrollIntoView({behavior:'smooth',block:'nearest'}); }
+
+  // ---- Clock ----
+  function tick(){
+    var d = new Date();
+    $('clock').firstChild.nodeValue = String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+    $('sec').textContent = String(d.getSeconds()).padStart(2,'0');
+    $('date').textContent = d.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  }
+  tick(); setInterval(tick, 1000);
+  function net(){ $('net').textContent = navigator.onLine ? '' : 'Offline'; }
+  window.addEventListener('online', net); window.addEventListener('offline', net); net();
+
+  // ---- Wrong place? (inside Google's frame or another site's frame) ----
+  var framed = false; try { framed = window.self !== window.top; } catch(e){ framed = true; }
+  var fpBlocks = !!(document.featurePolicy && document.featurePolicy.allowsFeature && !document.featurePolicy.allowsFeature('camera'));
+  if (/googleusercontent\.com$|script\.google\.com$/.test(location.hostname) || framed && fpBlocks) { $('wrongModal').hidden = false; }
+
+  // ---- Install as app (PWA) ----
+  var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  var deferredPrompt = null;
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function(){});
+  function installUI(){
+    var skipped = store.get('skipInstall');
+    var show = !standalone && !skipped && (!!deferredPrompt || isIOS);
+    $('installBox').hidden = !show;
+    $('installBtn').hidden = !deferredPrompt;
+    if (isIOS && !standalone) $('installText').innerHTML = 'In Safari tap the <b>Share</b> button, then <b>Add to Home Screen</b>. Open the app from the new icon.';
+    if (typeof permUI === 'function' && $('permT' + 'itle')) permUI();
+  }
+  window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferredPrompt = e; installUI(); permUI(); });
+  window.addEventListener('appinstalled', function(){ deferredPrompt = null; store.set('skipInstall', true); installUI(); });
+  $('installBtn').onclick = function(){
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.finally(function(){ deferredPrompt = null; installUI(); });
+  };
+  $('skipInstall').onclick = function(){ store.set('skipInstall', true); installUI(); };
+
+  // ---- Permissions: popup until camera AND location are working ----
+  function permUI(){
+    var both = S.camOk && !!S.pos;
+    var wantInstall = !$('installBox').hidden;
+    $('permModal').hidden = both && !wantInstall;
+    $('permDiag').textContent = (S.camErrName || S.locErrName) ? 'Details: ' + [S.camErrName && 'camera ' + S.camErrName, S.locErrName && 'location ' + S.locErrName].filter(Boolean).join(', ') : '';
+    $('pCam').textContent = S.camOk ? 'Allowed' : (S.camErr ? 'Blocked' : 'Needed');
+    $('pCam').className = S.camOk ? 'ok' : (S.camErr ? 'no' : '');
+    $('pLoc').textContent = S.pos ? 'Allowed' : (S.locErr ? (S.locErr === 'off' ? 'GPS off' : 'Blocked') : 'Needed');
+    $('pLoc').className = S.pos ? 'ok' : (S.locErr ? 'no' : '');
+    var blocked = S.camErr === 'denied' || S.locErr === 'denied';
+    $('permTitle').textContent = blocked ? 'Access is blocked' : 'Allow camera and location';
+    $('permText').textContent = blocked
+      ? 'Camera or location was blocked for this page. Turn them on in your browser settings, then reload. Attendance cannot be marked without both.'
+      : (S.camErr || S.locErr) ? 'Something is still missing. Check the items below and try again.'
+      : 'Attendance needs your camera and location. Without both, you cannot mark IN, OUT or VISIT.';
+    $('permSteps').hidden = !(S.camErr || S.locErr);
+    $('reloadBtn').hidden = !(blocked || S.locErr === 'off' || S.camErr);
+    $('permBtn').textContent = (S.camErr || S.locErr) ? 'Try again' : 'Allow access';
+    $('camDot').className = 'dot ' + (S.camOk ? 'ok' : S.camErr ? 'bad' : 'wait');
+    $('camT').textContent = S.camOk ? 'Camera: ready' : S.camErr ? 'Camera: not allowed' : 'Camera: waiting for permission';
+    refresh();
+  }
+  $('permBtn').onclick = function(){ store.set('skipInstall', store.get('skipInstall') || !deferredPrompt); installUI(); S.camErr = null; S.locErr = null; permUI(); startCamera(); startGps(); };
+  $('reloadBtn').onclick = function(){ location.reload(); };
+
+  // ---- Front camera, hidden (no preview, no switching) ----
+  function startCamera(){
+    if (S.camOk) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ S.camErr='unsupported'; permUI(); return; }
+    var want = function(exact){ return { audio:false, video:{ facingMode: exact ? {exact:'user'} : 'user', width:{ideal:720}, height:{ideal:720} } }; };
+    navigator.mediaDevices.getUserMedia(want(true)).catch(function(err){
+      if (err && (err.name==='OverconstrainedError' || err.name==='NotFoundError')) return navigator.mediaDevices.getUserMedia(want(false));
+      throw err;
+    }).then(function(stream){
+      var tr = stream.getVideoTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
+      if (st.facingMode && st.facingMode !== 'user'){ stream.getTracks().forEach(function(t){ t.stop(); }); S.camErr='nofront'; permUI(); return; }
+      S.stream = stream; $('video').srcObject = stream; $('video').play().catch(function(){});
+      tr.onended = function(){ S.camOk=false; S.camErr=null; permUI(); };
+      S.camOk = true; S.camErr = null; S.camErrName = null; permUI();
+    }).catch(function(err){
+      S.camOk = false; S.camErrName = err && err.name; S.camErr = err && (err.name==='NotAllowedError' || err.name==='SecurityError') ? 'denied' : 'error'; permUI();
+    });
+  }
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState==='visible' && S.stream && S.stream.getVideoTracks().every(function(t){ return t.readyState==='ended'; })){ S.camOk=false; startCamera(); }
+  });
+  function snap(){
+    var v=$('video'); if (!S.camOk || !v.videoWidth) return null;
+    var side=Math.min(v.videoWidth, v.videoHeight), size=Math.min(640, side), c=$('canvas');
+    c.width=size; c.height=size;
+    var ctx=c.getContext('2d'); ctx.translate(size,0); ctx.scale(-1,1);
+    ctx.drawImage(v,(v.videoWidth-side)/2,(v.videoHeight-side)/2,side,side,0,0,size,size);
+    return c.toDataURL('image/jpeg', 0.75);
+  }
+
+  // ---- Location ----
+  var gpsWatch = null;
+  function startGps(){
+    if (!('geolocation' in navigator)){ S.locErr='unsupported'; permUI(); return; }
+    if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
+    gpsWatch = navigator.geolocation.watchPosition(function(p){
+      S.pos = { lat:p.coords.latitude, lng:p.coords.longitude, accuracy:p.coords.accuracy }; S.locErr = null; S.locErrName = null;
+      var acc = Math.round(p.coords.accuracy);
+      $('locDot').className = 'dot ' + (acc <= 150 ? 'ok' : 'wait');
+      $('locT').textContent = acc <= 150 ? 'Location: found' : 'Location: weak signal';
+      $('locS').textContent = S.pos.lat.toFixed(5)+', '+S.pos.lng.toFixed(5)+'  ±'+acc+' m';
+      permUI();
+    }, function(err){
+      S.pos = null; S.locErr = err.code === 1 ? 'denied' : 'off'; S.locErrName = 'code ' + err.code;
+      $('locDot').className='dot bad'; $('locT').textContent = err.code===1 ? 'Location: not allowed' : 'Location: GPS off or no signal'; $('locS').textContent='';
+      permUI();
+    }, { enableHighAccuracy:true, maximumAge:15000, timeout:30000 });
+  }
+  // Start automatically if already allowed earlier; otherwise wait for the button tap.
+  if (navigator.permissions && navigator.permissions.query){
+    Promise.all(['camera','geolocation'].map(function(n){ return navigator.permissions.query({name:n}).then(function(r){ return r.state; }).catch(function(){ return 'prompt'; }); }))
+      .then(function(st){ if (st[0]==='granted') startCamera(); if (st[1]==='granted') startGps();
+        if (st[0]==='denied') { S.camErr='denied'; } if (st[1]==='denied') { S.locErr='denied'; } permUI(); });
+  }
+  installUI(); permUI();
+
+  // ---- HO / Site + employee ----
+  function setGroup(g){
+    S.group = g; store.set('group', g);
+    $('segHO').setAttribute('aria-pressed', g==='HO'); $('segSITE').setAttribute('aria-pressed', g==='SITE');
+    var grp = S.groups[g];
+    showError(grp && grp.error ? 'Could not load the '+grp.label+' employee list: '+grp.error : '');
+    var saved = store.get('emp_'+g);
+    setEmp(grp ? grp.employees.filter(function(x){ return x.id===saved; })[0] || null : null);
+  }
+  $('segHO').onclick = function(){ setGroup('HO'); };
+  $('segSITE').onclick = function(){ setGroup('SITE'); };
+  function emps(){ return (S.groups[S.group] && S.groups[S.group].employees) || []; }
+  function initials(n){ return n.split(/\s+/).filter(Boolean).slice(0,2).map(function(w){return w[0];}).join('').toUpperCase(); }
+  function setEmp(e){
+    S.emp = e; if (S.group) store.set('emp_'+S.group, e ? e.id : null);
+    $('whoSel').hidden = !e; $('picker').hidden = !!e || !S.group;
+    if (e){ $('whoName').textContent = e.name; $('whoCode').textContent = (e.code||'') + '  ·  ' + (S.group==='HO'?'Head Office':'Site'); $('initials').textContent = initials(e.name); }
+    else { $('search').value=''; renderResults(''); }
+    renderLog(); refresh();
+  }
+  function renderResults(q){
+    q = q.trim().toLowerCase();
+    var list = emps().filter(function(e){ return !q || e.name.toLowerCase().indexOf(q) > -1 || (e.code||'').toLowerCase().indexOf(q.replace(/\s/g,'')) > -1; }).slice(0, 50);
+    var ul = $('results'); ul.innerHTML = '';
+    if (!list.length){ var li=document.createElement('li'); li.className='hint'; li.style.padding='12px 4px'; li.textContent = emps().length ? 'No match. Ask HR to add you to the list in ClickUp.' : 'No employees loaded for this option.'; ul.appendChild(li); return; }
+    list.forEach(function(e){
+      var li=document.createElement('li'), b=document.createElement('button'), s=document.createElement('span');
+      b.type='button'; s.textContent=e.code||'—'; b.appendChild(s); b.appendChild(document.createTextNode(e.name));
+      b.onclick=function(){ setEmp(e); }; li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  $('search').addEventListener('input', function(){ renderResults(this.value); });
+  $('changeBtn').onclick = function(){ setEmp(null); setTimeout(function(){ $('search').focus(); }, 50); };
+
+  // ---- Open visit (per employee, on this phone) ----
+  function openVisit(){ if (!S.emp) return null; var v = store.get('visit_'+S.group+'_'+S.emp.id); return v && v.day === today() ? v : null; }
+  function setOpenVisit(v){ if (S.emp) store.set('visit_'+S.group+'_'+S.emp.id, v); }
+
+  // ---- Buttons state ----
+  function lastToday(){
+    var log = (store.get('log')||[]).filter(function(r){ return r.day===today() && S.emp && r.emp===S.emp.id && (r.type==='IN'||r.type==='OUT'); });
+    return log.length ? log[log.length-1].type : null;
+  }
+  function refresh(){
+    var perm = S.camOk && !!S.pos, ready = !!(S.group && S.emp && perm && !S.busy);
+    ['btnIn','btnOut','btnVisit'].forEach(function(id){ $(id).disabled = !ready; });
+    var last = lastToday(), ov = openVisit();
+    $('btnIn').classList.toggle('suggest', ready && !ov && last !== 'IN');
+    $('btnOut').classList.toggle('suggest', ready && !ov && last === 'IN');
+    $('btnVisit').classList.toggle('open', !!ov);
+    $('visitLbl').textContent = ov ? 'END VISIT' : 'VISIT / MEETING';
+    $('visitSub').textContent = ov ? ov.purpose + ' · ' + ov.place + ' · since ' + ov.time : 'Site visit, client meeting, outside work';
+    $('hint').textContent = S.busy ? 'Saving…' : !perm ? 'Allow camera and location to continue.' :
+      !S.group ? 'Choose HO or SITE.' : !S.emp ? 'Pick your name.' :
+      ov ? 'You are on a visit. Tap END VISIT when you leave the place.' :
+      last === 'IN' ? 'You punched IN today. Tap OUT when you leave.' :
+      last === 'OUT' ? 'You punched OUT today.' : 'Tap IN to mark your attendance.';
+  }
+
+  // ---- Save an entry ----
+  function save(type, visit, done){
+    if (S.busy || !S.emp) return;
+    if (!S.camOk || !S.pos){ permUI(); return; }
+    var pin = $('pin').value.trim();
+    if (S.needPin && !pin){ showError('Enter the PIN first.'); $('pin').focus(); return; }
+    var photo = snap();
+    if (!photo){ S.camOk=false; S.camErr='error'; permUI(); return; }
+    showError(''); S.busy = true; refresh();
+    var btn = type==='IN' ? $('btnIn') : type==='OUT' ? $('btnOut') : $('btnVisit');
+    var label = btn.innerHTML; if (btn !== $('btnVisit')) btn.innerHTML = '<span class="spin"></span>'; else $('visitLbl').innerHTML = '<span class="spin"></span>';
+    call('submitPunch', { group:S.group, empId:S.emp.id, type:type, lat:S.pos.lat, lng:S.pos.lng, accuracy:S.pos.accuracy, pin:pin, photo:photo, visit:visit||null },
+      function(r){
+        S.busy=false; btn.innerHTML=label;
+        if (S.needPin) store.set('pin', pin);
+        var log = (store.get('log')||[]).filter(function(x){ return x.day===today(); });
+        log.push({ day:today(), emp:S.emp.id, name:S.emp.name, type:type, tag: type.indexOf('VISIT')===0 ? 'VISIT' : type,
+                   text: type==='VISIT_START' ? 'Visit start · '+visit.place : type==='VISIT_END' ? 'Visit end · '+visit.place : S.emp.name, time:r.time.slice(11) });
+        store.set('log', log);
+        if (done) done(r);
+        var col = type==='IN' ? 'var(--in)' : type==='OUT' ? 'var(--out)' : 'var(--visit)';
+        $('doneTick').style.background = col;
+        $('doneTitle').textContent = r.label + ' · ' + r.time.slice(11);
+        $('doneWho').textContent = r.name + ' · ' + r.group + (visit ? ' · ' + visit.purpose + ' · ' + visit.place : '') + (r.duration ? ' · ' + r.duration : '');
+        $('doneAddr').textContent = r.address;
+        $('doneWhere').textContent = r.photoOk ? 'Saved to ClickUp' : 'Saved to ClickUp (photo upload failed – inform HR)';
+        $('punchArea').hidden = true; $('done').hidden = false; renderLog(); refresh();
+      },
+      function(e){
+        S.busy=false; btn.innerHTML=label; refresh();
+        var m = (e && e.message) || String(e);
+        showError(/PIN/.test(m) ? 'Wrong PIN. Check with your supervisor.' :
+          /network|NetworkError|Failed to fetch/i.test(m) ? 'No internet. Nothing was saved – try again when online.' : 'Not saved: '+m);
+      });
+  }
+  $('btnIn').onclick = function(){ save('IN'); };
+  $('btnOut').onclick = function(){ save('OUT'); };
+  $('backBtn').onclick = function(){ $('done').hidden = true; $('punchArea').hidden = false; refresh(); };
+
+  // ---- Visit ----
+  function fillSelect(sel, items, first){
+    sel.innerHTML=''; var o=document.createElement('option'); o.value=''; o.textContent=first; sel.appendChild(o);
+    items.forEach(function(t){ var x=document.createElement('option'); x.value=t; x.textContent=t; sel.appendChild(x); });
+  }
+  $('btnVisit').onclick = function(){
+    var ov = openVisit();
+    if (ov){ save('VISIT_END', { purpose:ov.purpose, place:ov.place, note:'', startedAt:ov.at, startTaskUrl:ov.url }, function(){ setOpenVisit(null); }); return; }
+    fillSelect($('vPurpose'), S.purposes, 'Choose purpose');
+    fillSelect($('vPlace'), S.places.concat(['Other (type below)']), 'Choose place / project');
+    $('vOther').value=''; $('vNote').value=''; $('vOtherWrap').hidden=true; $('vErr').hidden=true;
+    $('visitModal').hidden=false; $('vPurpose').focus();
+  };
+  $('vPlace').onchange = function(){ $('vOtherWrap').hidden = this.value !== 'Other (type below)'; };
+  $('vCancel').onclick = function(){ $('visitModal').hidden=true; };
+  $('visitForm').onsubmit = function(ev){
+    ev.preventDefault();
+    var purpose=$('vPurpose').value, place=$('vPlace').value, other=$('vOther').value.trim();
+    if (place === 'Other (type below)') place = other;
+    if (!purpose || !place){ $('vErr').textContent = !purpose ? 'Choose the purpose.' : 'Choose or type the place.'; $('vErr').hidden=false; return; }
+    var visit = { purpose:purpose, place:place, note:$('vNote').value.trim() };
+    $('visitModal').hidden=true;
+    save('VISIT_START', visit, function(r){ setOpenVisit({ day:today(), purpose:purpose, place:place, at:r.at, time:r.time.slice(11), url:r.url }); });
+  };
+
+  function renderLog(){
+    var log = (store.get('log')||[]).filter(function(r){ return r.day===today(); });
+    $('logCard').hidden = !log.length; var ul=$('log'); ul.innerHTML='';
+    log.slice().reverse().forEach(function(r){
+      var li=document.createElement('li'), t=document.createElement('span'), n=document.createElement('span'), tm=document.createElement('time');
+      t.className='tag '+(r.tag||r.type); t.textContent=r.tag||r.type; n.className='nm'; n.textContent=r.text||r.name; tm.textContent=r.time;
+      li.appendChild(t); li.appendChild(n); li.appendChild(tm); ul.appendChild(li);
+    });
+  }
+
+  // ---- Boot ----
+  renderLog(); refresh();
+  call('getConfig', null,
+    function(cfg){
+      S.groups = cfg.groups || {}; S.needPin = cfg.needPin; S.purposes = cfg.purposes || []; S.places = cfg.places || [];
+      $('pinCard').hidden = !S.needPin; if (S.needPin) $('pin').value = store.get('pin') || '';
+      $('loadingEmp').hidden = true;
+      var g = store.get('group');
+      if (g === 'HO' || g === 'SITE') setGroup(g); else refresh();
+    },
+    function(e){
+      $('loadingEmp').hidden = true;
+      showError('Could not load the employee lists. '+((e&&e.message)||'')+' Reload the page; if it continues, contact HR.');
+    });
+})();
+</script>
+</body>
+</html>
