@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Insteel Attendance</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -14,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
-/* Layout: single-column phone tool — header clock, HO/Site + employee, status, IN / OUT / VISIT, today's log */
+/* Layout: single-column phone tool — header clock, HO/Site + employee, status, IN / OUT (office/site or visit), today's log */
 :root{
   --bg:#EEF1F4; --card:#FFFFFF; --ink:#18212B; --muted:#5E6B78; --line:#D7DDE3;
   --steel:#22313F; --in:#14855B; --out:#E07B12; --out-ink:#1B1205; --visit:#2F5FD0;
@@ -62,8 +63,13 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
 .pbtn small{font:600 13px var(--body);opacity:.85}
 .pbtn:active{transform:scale(.97)}
 .pbtn.in{background:var(--in);color:#fff} .pbtn.out{background:var(--out);color:var(--out-ink)}
-.pbtn.visit{grid-column:1/-1;background:var(--visit);color:#fff;font-size:24px;padding:16px 10px 14px}
-.pbtn.visit.open{background:transparent;color:var(--visit);box-shadow:inset 0 0 0 3px var(--visit)}
+.pbtn small b{font-weight:700}
+.pbtn.donebtn{opacity:1!important;background:var(--chip)!important;color:var(--muted)!important;box-shadow:none!important}
+.mode{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px}
+.mode button{border:0;border-radius:9px;padding:10px 6px;font:600 15px var(--body);background:none;color:var(--muted);cursor:pointer}
+.mode button[aria-pressed=true]{background:var(--visit);color:#fff}
+.mode button#mOffice[aria-pressed=true]{background:var(--steel)}
+.vfields{display:grid;gap:10px;margin-top:12px}
 .pbtn[disabled]{opacity:.35;cursor:not-allowed}
 .pbtn.in.suggest{box-shadow:0 0 0 4px var(--bg),0 0 0 7px var(--in)} .pbtn.out.suggest{box-shadow:0 0 0 4px var(--bg),0 0 0 7px var(--out)}
 .hint{font-size:14px;color:var(--muted);text-align:center;margin:10px 0 0}
@@ -105,9 +111,13 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
 .install{display:grid;gap:10px;border:1px dashed var(--line);border-radius:14px;padding:14px}
 .install b{font:700 18px var(--display);letter-spacing:.02em}
 .install p{font-size:14px}
+.lockchip{display:inline-flex;gap:6px;align-items:center;font:600 12px var(--body);color:var(--in);margin-top:10px}
+.lockchip svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2}
+.seg button[disabled]{cursor:not-allowed;opacity:.55}
+.seg button[aria-pressed=true][disabled]{opacity:1}
+.hrlink{background:none;border:0;color:var(--muted);font:500 13px var(--body);text-decoration:underline;cursor:pointer;justify-self:center;padding:8px}
 .code{font:500 12px var(--mono);color:var(--muted);word-break:break-all}
 </style>
-</head>
 <body>
 <header class="top">
   <div class="brand"><span>Insteel · Attendance</span><span id="net"></span></div>
@@ -130,6 +140,7 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
       <div style="min-width:0"><div class="n" id="whoName"></div><div class="c" id="whoCode"></div></div>
       <button class="link" id="changeBtn" type="button">Change</button>
     </div>
+    <div class="lockchip" id="lockChip" hidden><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Registered to this phone</div>
     <div id="picker" hidden>
       <input type="search" id="search" placeholder="Type name or INS number" autocomplete="off" aria-label="Search employee">
       <ul class="results" id="results"></ul>
@@ -146,14 +157,27 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
     <div class="st"><span class="dot wait" id="locDot"></span><div><div class="t" id="locT">Location: waiting for permission</div><div class="s" id="locS"></div></div></div>
   </section>
 
+  <section class="card" id="modeCard" hidden>
+    <div class="label">Where are you?</div>
+    <div class="mode" role="group" aria-label="Where are you">
+      <button type="button" id="mOffice" aria-pressed="true">At office / site</button>
+      <button type="button" id="mVisit" aria-pressed="false">Visit / meeting</button>
+    </div>
+    <div class="vfields" id="vFields" hidden>
+      <div class="field"><label for="vPurpose">Purpose</label><select id="vPurpose"></select></div>
+      <div class="field"><label for="vPlace">Place / project</label><select id="vPlace"></select></div>
+      <div class="field" id="vOtherWrap" hidden><label for="vOther">Client / place name</label><input type="text" id="vOther" maxlength="100" placeholder="e.g. L&amp;T office, Andheri"></div>
+      <div class="field"><label for="vNote">Note (optional)</label><input type="text" id="vNote" maxlength="300" placeholder="e.g. Drawing approval meeting"></div>
+    </div>
+  </section>
+
   <section id="punchArea">
     <div class="punch">
-      <button class="pbtn in" id="btnIn" type="button" disabled>IN<small>Start of day</small></button>
-      <button class="pbtn out" id="btnOut" type="button" disabled>OUT<small>End of day</small></button>
-      <button class="pbtn visit" id="btnVisit" type="button" disabled><span id="visitLbl">VISIT / MEETING</span><small id="visitSub">Site visit, client meeting, outside work</small></button>
+      <button class="pbtn in" id="btnIn" type="button" disabled="">IN<small id="inSub">Start of day</small></button>
+      <button class="pbtn out" id="btnOut" type="button" disabled="">OUT<small id="outSub">End of day</small></button>
     </div>
-    <p class="hint" id="hint">Choose HO or SITE and pick your name.</p>
-    <p class="notice">A photo and your location are saved with every entry.</p>
+    <p class="hint" id="hint">Allow camera and location to continue.</p>
+    <p class="notice">One IN and one OUT per day. A photo and your location are saved with each.</p>
   </section>
 
   <section class="card done" id="done" hidden>
@@ -165,13 +189,15 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
     <button class="btn2" id="backBtn" type="button">Done</button>
   </section>
 
+  <button class="hrlink" id="hrBtn" type="button" hidden>HR: release this phone</button>
+
   <section class="card" id="logCard" hidden>
     <div class="label">Today on this phone</div>
     <ul class="log" id="log"></ul>
   </section>
 </main>
 
-<video id="video" playsinline muted autoplay aria-hidden="true"></video>
+<video id="video" playsinline="" muted="" autoplay="" aria-hidden="true"></video>
 <canvas id="canvas" hidden></canvas>
 
 <!-- Wrong link: page opened inside Google's frame, where camera can never work -->
@@ -190,13 +216,14 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
       <b>Step 1 · Install the app</b>
       <p id="installText">Install Insteel Attendance on this phone. It opens like a normal app from the home screen.</p>
       <button class="btnP" id="installBtn" type="button" hidden>Install app</button>
+      <a class="btnP" id="chromeLink" hidden style="text-align:center;text-decoration:none;display:block">Open in Chrome</a>
       <button class="btn2" id="skipInstall" type="button">Skip for now</button>
     </div>
     <h2 id="permTitle">Allow camera and location</h2>
-    <p id="permText">Attendance needs your camera and location. Without both, you cannot mark IN, OUT or VISIT.</p>
+    <p id="permText">Attendance needs your camera and location. Without both, you cannot mark IN or OUT.</p>
     <div class="perm">
-      <div><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span><span>Camera</span><span id="pCam" style="margin-left:auto"></span></div>
-      <div><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span><span>Location (GPS on)</span><span id="pLoc" style="margin-left:auto"></span></div>
+      <div><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg></span><span>Camera</span><span id="pCam" style="margin-left:auto"></span></div>
+      <div><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"></path><circle cx="12" cy="10" r="2.5"></circle></svg></span><span>Location (GPS on)</span><span id="pLoc" style="margin-left:auto"></span></div>
     </div>
     <ol class="steps" id="permSteps" hidden>
       <li>Tap the lock icon (🔒) or ⋮ menu next to the web address.</li>
@@ -210,38 +237,86 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </div>
 
-<!-- Visit start popup -->
-<div class="modal" id="visitModal" role="dialog" aria-modal="true" aria-labelledby="visitTitle" hidden>
-  <form class="sheet" id="visitForm" novalidate>
-    <h2 id="visitTitle">Start visit / meeting</h2>
-    <div class="field"><label for="vPurpose">Purpose</label><select id="vPurpose" required></select></div>
-    <div class="field"><label for="vPlace">Place / project</label><select id="vPlace" required></select></div>
-    <div class="field" id="vOtherWrap" hidden><label for="vOther">Client / place name</label><input type="text" id="vOther" maxlength="100" placeholder="e.g. L&T office, Andheri"></div>
-    <div class="field"><label for="vNote">Note (optional)</label><textarea id="vNote" maxlength="300" placeholder="e.g. Inspection of erection work"></textarea></div>
-    <div id="vErr" class="msg err" hidden></div>
-    <div class="row2"><button class="btn2" type="button" id="vCancel">Cancel</button><button class="btnP" type="submit" id="vGo">Start visit</button></div>
+<!-- Confirm phone registration -->
+<div class="modal" id="regModal" role="dialog" aria-modal="true" aria-labelledby="regTitle" hidden>
+  <div class="sheet">
+    <h2 id="regTitle">Is this you?</h2>
+    <p><b id="regName" style="color:var(--ink)"></b><br><span id="regCode"></span></p>
+    <p>This phone will be registered to you. The name cannot be changed later from this phone. To change it, HR has to release the phone.</p>
+    <div id="regErr" class="msg err" hidden></div>
+    <div class="row2"><button class="btn2" type="button" id="regNo">No, go back</button><button class="btnP" type="button" id="regYes" style="background:var(--in)">Yes, register</button></div>
+  </div>
+</div>
+
+<!-- HR release -->
+<div class="modal" id="relModal" role="dialog" aria-modal="true" aria-labelledby="relTitle" hidden>
+  <form class="sheet" id="relForm" novalidate="">
+    <h2 id="relTitle">Release this phone</h2>
+    <p>For HR only. After release, a different employee can be registered on this phone.</p>
+    <div class="field"><label for="relPin">HR PIN</label><input type="password" inputmode="numeric" id="relPin" autocomplete="off"></div>
+    <div id="relErr" class="msg err" hidden></div>
+    <div class="row2"><button class="btn2" type="button" id="relNo">Cancel</button><button class="btnP" type="submit" id="relYes">Release</button></div>
   </form>
 </div>
+
 
 <script>
 /* ==== SETTING: paste your Apps Script Web app URL (ends with /exec) between the quotes ==== */
 var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHMBbqQJaZpJ0YEnsaOyTJhNnkrQNZsV80SsVCcomVdEW7A/exec';
 /* ========================================================================================= */
 (function(){
-  // Calls the Apps Script backend. Works when hosted on any https site (camera allowed there).
-  function call(action, data, ok, fail){
-    if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(API_URL)) { fail({message:'App not set up: API_URL is missing in Index.html.'}); return; }
-    fetch(API_URL, { method:'POST', body: JSON.stringify({ action:action, data:data }), redirect:'follow' })  // text/plain: no CORS preflight
-      .then(function(r){ if (!r.ok) throw new Error('Server error '+r.status); return r.json(); })
-      .then(function(res){ if (res && res.ok) ok(res.data); else fail({ message: (res && res.error) || 'Unknown error' }); })
-      .catch(function(e){ fail({ message: (e && e.message) || 'Failed to fetch' }); });
+  // ---- Talking to Google Script (no CORS needed) ----
+  var urlOk = /^https:\/\/script\.google\.com\/(a\/macros\/[^\/]+|macros)\/s\/[A-Za-z0-9_-]+\/exec$/.test(API_URL);
+  function jsonp(params, timeoutMs){
+    return new Promise(function(resolve, reject){
+      var cb = 'ia_cb_' + Date.now().toString(36) + Math.floor(Math.random()*1e6), done = false, sc = document.createElement('script');
+      var q = Object.keys(params).map(function(k){ return encodeURIComponent(k)+'='+encodeURIComponent(params[k]); }).join('&');
+      function end(){ done = true; clearTimeout(t); try { delete window[cb]; } catch(e){ window[cb]=undefined; } sc.remove(); }
+      window[cb] = function(res){ if (done) return; end(); resolve(res); };
+      sc.onerror = function(){ if (done) return; end(); reject(new Error(navigator.onLine ? 'NO_SCRIPT' : 'Failed to fetch')); };
+      var t = setTimeout(function(){ if (done) return; end(); reject(new Error(navigator.onLine ? 'NO_ANSWER' : 'Failed to fetch')); }, timeoutMs || 25000);
+      sc.src = API_URL + '?' + q + '&callback=' + cb + '&_=' + Date.now();
+      document.head.appendChild(sc);
+    });
   }
-  var S = { groups:{}, purposes:[], places:[], group:null, emp:null, pos:null, stream:null, camOk:false, camErr:null, locErr:null, busy:false, needPin:false };
+  function explain(m){
+    var test = ' Test: open ' + API_URL + '?action=ping in Chrome – it must show {"ok":true,"version":"v10"}. (' + m + ')';
+    if (m === 'NO_SCRIPT') return 'Could not reach Google Script (blocked or wrong link).' + test;
+    if (m === 'NO_ANSWER') return 'Google Script did not answer correctly. In Apps Script: paste the latest Code.gs, Save, then Deploy › Manage deployments › edit › Version: New version › Deploy. Also check API_URL in index.html is the /exec link.' + test;
+    return m;
+  }
+  function call(action, data, ok, fail){
+    if (!urlOk) { fail({message:'App not set up: API_URL in index.html must be the Web app link ending with /exec.'}); return; }
+    function done(res){ if (res && res.ok) ok(res.data); else fail({ message: (res && res.error) || 'Unknown error' }); }
+    function bad(e){ fail({ message: explain(e.message) }); }
+    if (action === 'getConfig') { jsonp({ action:'getConfig', deviceId: deviceId }, 60000).then(done).catch(bad); return; }
+    if (action === 'register')  { jsonp({ action:'register', deviceId:data.deviceId, group:data.group, empId:data.empId, pin:data.pin||'' }, 45000).then(done).catch(bad); return; }
+    if (action === 'release')   { jsonp({ action:'release', deviceId:data.deviceId, adminPin:data.adminPin }, 45000).then(done).catch(bad); return; }
+    // submitPunch: send the photo in small pieces, then the punch itself (all simple GET requests).
+    var id = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    var b64 = String(data.photo || '').split(',')[1] || '', size = 3500, parts = [];
+    for (var k = 0; k < b64.length; k += size) parts.push(b64.slice(k, k + size));
+    var meta = {}; Object.keys(data).forEach(function(k){ if (k !== 'photo') meta[k] = data[k]; });
+    var n = 0;
+    (function next(){
+      if (n < parts.length) {
+        jsonp({ action:'chunk', id:id, n:n, data:parts[n] }, 30000).then(function(res){
+          if (!res || !res.ok) return done(res);
+          n++; next();
+        }).catch(bad);
+        return;
+      }
+      jsonp({ action:'submit', id:id, total:parts.length, meta: JSON.stringify(meta) }, 60000).then(done).catch(bad);
+    })();
+  }
+  var S = { mode:'OFFICE', today:null, locked:false, binding:null, groups:{}, purposes:[], places:[], group:null, emp:null, pos:null, stream:null, camOk:false, camErr:null, locErr:null, busy:false, needPin:false };
   var $ = function(id){ return document.getElementById(id); };
   var store = {
     get: function(k){ try { return JSON.parse(localStorage.getItem('ins_att4_'+k)); } catch(e){ return null; } },
     set: function(k,v){ try { localStorage.setItem('ins_att4_'+k, JSON.stringify(v)); } catch(e){} }
   };
+  var deviceId = store.get('device');
+  if (!deviceId){ deviceId = 'd' + (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g,'') : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)); store.set('device', deviceId); }
   var today = function(){ var d=new Date(); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); };
   function showError(t){ var e=$('error'); e.textContent=t||''; e.hidden=!t; if(t) e.scrollIntoView({behavior:'smooth',block:'nearest'}); }
 
@@ -265,13 +340,26 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
   var deferredPrompt = null;
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function(){});
+  var ua = navigator.userAgent;
+  var inApp = /WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|Snapchat|; wv\)|GSA\//.test(ua);
+  var isAndroid = /Android/.test(ua);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register("sw.js").catch(function(){});
   function installUI(){
     var skipped = store.get('skipInstall');
     var show = !standalone && !skipped && (!!deferredPrompt || isIOS);
     $('installBox').hidden = !show;
     $('installBtn').hidden = !deferredPrompt;
-    if (isIOS && !standalone) $('installText').innerHTML = 'In Safari tap the <b>Share</b> button, then <b>Add to Home Screen</b>. Open the app from the new icon.';
+    if (isIOS && !standalone) $('installText').innerHTML = 'In <b>Safari</b> tap the <b>Share</b> button, then <b>Add to Home Screen</b>. Open the app from the new icon. (Chrome on iPhone also: Share › Add to Home Screen.)';
+    if (!standalone && !skipped && inApp) {
+      $('installBox').hidden = false; $('installBtn').hidden = true;
+      $('installText').innerHTML = 'This link opened inside WhatsApp / another app, where apps cannot be installed. ' +
+        (isAndroid ? 'Tap <b>Open in Chrome</b> below, then install from Chrome.' : 'Tap ⋯ / Share and choose <b>Open in Safari</b>, then install from Safari.');
+      if (isAndroid) { $('chromeLink').hidden = false; $('chromeLink').href = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end'; }
+    }
+    if (!standalone && !skipped && !inApp && !deferredPrompt && isAndroid) {
+      $('installBox').hidden = false;
+      $('installText').innerHTML = 'If no Install button appears: open the Chrome menu <b>⋮</b> › <b>Install app</b> or <b>Add to Home screen</b>. Samsung Internet: menu › <b>Add page to</b> › <b>Home screen</b>. If it says "can\'t install", use <b>Add to Home screen</b> – the app works the same.';
+    }
     if (typeof permUI === 'function' && $('permT' + 'itle')) permUI();
   }
   window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferredPrompt = e; installUI(); permUI(); });
@@ -298,7 +386,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
     $('permText').textContent = blocked
       ? 'Camera or location was blocked for this page. Turn them on in your browser settings, then reload. Attendance cannot be marked without both.'
       : (S.camErr || S.locErr) ? 'Something is still missing. Check the items below and try again.'
-      : 'Attendance needs your camera and location. Without both, you cannot mark IN, OUT or VISIT.';
+      : 'Attendance needs your camera and location. Without both, you cannot mark IN or OUT.';
     $('permSteps').hidden = !(S.camErr || S.locErr);
     $('reloadBtn').hidden = !(blocked || S.locErr === 'off' || S.camErr);
     $('permBtn').textContent = (S.camErr || S.locErr) ? 'Try again' : 'Allow access';
@@ -332,11 +420,11 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   });
   function snap(){
     var v=$('video'); if (!S.camOk || !v.videoWidth) return null;
-    var side=Math.min(v.videoWidth, v.videoHeight), size=Math.min(640, side), c=$('canvas');
+    var side=Math.min(v.videoWidth, v.videoHeight), size=Math.min(480, side), c=$('canvas');
     c.width=size; c.height=size;
     var ctx=c.getContext('2d'); ctx.translate(size,0); ctx.scale(-1,1);
     ctx.drawImage(v,(v.videoWidth-side)/2,(v.videoHeight-side)/2,side,side,0,0,size,size);
-    return c.toDataURL('image/jpeg', 0.75);
+    return c.toDataURL('image/jpeg', 0.7);
   }
 
   // ---- Location ----
@@ -374,13 +462,15 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
     var saved = store.get('emp_'+g);
     setEmp(grp ? grp.employees.filter(function(x){ return x.id===saved; })[0] || null : null);
   }
-  $('segHO').onclick = function(){ setGroup('HO'); };
-  $('segSITE').onclick = function(){ setGroup('SITE'); };
+  $('segHO').onclick = function(){ if (!S.locked) setGroup('HO'); };
+  $('segSITE').onclick = function(){ if (!S.locked) setGroup('SITE'); };
   function emps(){ return (S.groups[S.group] && S.groups[S.group].employees) || []; }
   function initials(n){ return n.split(/\s+/).filter(Boolean).slice(0,2).map(function(w){return w[0];}).join('').toUpperCase(); }
   function setEmp(e){
     S.emp = e; if (S.group) store.set('emp_'+S.group, e ? e.id : null);
     $('whoSel').hidden = !e; $('picker').hidden = !!e || !S.group;
+    $('changeBtn').hidden = S.locked; $('lockChip').hidden = !S.locked; $('hrBtn').hidden = !S.locked;
+    $('segHO').disabled = S.locked; $('segSITE').disabled = S.locked;
     if (e){ $('whoName').textContent = e.name; $('whoCode').textContent = (e.code||'') + '  ·  ' + (S.group==='HO'?'Head Office':'Site'); $('initials').textContent = initials(e.name); }
     else { $('search').value=''; renderResults(''); }
     renderLog(); refresh();
@@ -393,68 +483,136 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
     list.forEach(function(e){
       var li=document.createElement('li'), b=document.createElement('button'), s=document.createElement('span');
       b.type='button'; s.textContent=e.code||'—'; b.appendChild(s); b.appendChild(document.createTextNode(e.name));
-      b.onclick=function(){ setEmp(e); }; li.appendChild(b); ul.appendChild(li);
+      b.onclick=function(){ askRegister(e); }; li.appendChild(b); ul.appendChild(li);
     });
   }
   $('search').addEventListener('input', function(){ renderResults(this.value); });
-  $('changeBtn').onclick = function(){ setEmp(null); setTimeout(function(){ $('search').focus(); }, 50); };
+  $('changeBtn').onclick = function(){ if (S.locked) return; setEmp(null); setTimeout(function(){ $('search').focus(); }, 50); };
 
-  // ---- Open visit (per employee, on this phone) ----
-  function openVisit(){ if (!S.emp) return null; var v = store.get('visit_'+S.group+'_'+S.emp.id); return v && v.day === today() ? v : null; }
-  function setOpenVisit(v){ if (S.emp) store.set('visit_'+S.group+'_'+S.emp.id, v); }
+  // ---- Register this phone to one employee (lock) ----
+  var pendingEmp = null;
+  function askRegister(e){
+    pendingEmp = e; $('regName').textContent = e.name; $('regCode').textContent = (e.code||'') + ' · ' + (S.group==='HO'?'Head Office':'Site');
+    $('regErr').hidden = true; $('regYes').disabled = false; $('regModal').hidden = false;
+  }
+  $('regNo').onclick = function(){ $('regModal').hidden = true; pendingEmp = null; };
+  $('regYes').onclick = function(){
+    if (!pendingEmp) return;
+    var pin = $('pin').value.trim();
+    if (S.needPin && !pin){ $('regErr').textContent='Enter the PIN on the main screen first.'; $('regErr').hidden=false; return; }
+    $('regYes').disabled = true; $('regYes').innerHTML = '<span class="spin"></span>';
+    call('register', { deviceId:deviceId, group:S.group, empId:pendingEmp.id, pin:pin }, function(b){
+      $('regYes').innerHTML = 'Yes, register'; $('regModal').hidden = true;
+      if (S.needPin) store.set('pin', pin);
+      applyLock(b);
+    }, function(err){
+      $('regYes').innerHTML = 'Yes, register'; $('regYes').disabled = false;
+      $('regErr').textContent = err.message; $('regErr').hidden = false;
+    });
+  };
+  function applyLock(b){
+    var grp = b && S.groups[b.group], e = grp && grp.employees.filter(function(x){ return x.id===b.empId; })[0];
+    S.binding = b || null; S.locked = !!e; store.set('lock', S.locked ? b : null);
+    if (e){ S.group = b.group; store.set('group', b.group); $('segHO').setAttribute('aria-pressed', b.group==='HO'); $('segSITE').setAttribute('aria-pressed', b.group==='SITE'); setEmp(e); }
+    else if (b){ showError('This phone is registered to ' + b.name + ', but that name is no longer in the ClickUp list. Ask HR to release the phone.'); S.locked = true; setEmp(null); $('picker').hidden = true; $('hrBtn').hidden = false; }
+  }
 
-  // ---- Buttons state ----
-  function lastToday(){
-    var log = (store.get('log')||[]).filter(function(r){ return r.day===today() && S.emp && r.emp===S.emp.id && (r.type==='IN'||r.type==='OUT'); });
-    return log.length ? log[log.length-1].type : null;
+  // ---- HR release ----
+  $('hrBtn').onclick = function(){ $('relPin').value=''; $('relErr').hidden=true; $('relModal').hidden=false; $('relPin').focus(); };
+  $('relNo').onclick = function(){ $('relModal').hidden = true; };
+  $('relForm').onsubmit = function(ev){
+    ev.preventDefault();
+    var p = $('relPin').value.trim(); if (!p){ $('relErr').textContent='Enter the HR PIN.'; $('relErr').hidden=false; return; }
+    $('relYes').disabled = true; $('relYes').innerHTML = '<span class="spin"></span>';
+    call('release', { deviceId:deviceId, adminPin:p }, function(){
+      $('relYes').disabled = false; $('relYes').innerHTML = 'Release'; $('relModal').hidden = true;
+      S.locked = false; S.binding = null; S.today = null; store.set('lock', null); showError('');
+      if (S.group) store.set('emp_'+S.group, null);
+      setEmp(null);
+    }, function(err){ $('relYes').disabled = false; $('relYes').innerHTML = 'Release'; $('relErr').textContent = err.message; $('relErr').hidden = false; });
+  };
+
+  // ---- Office / site or Visit / meeting ----
+  function fillSelect(sel, items, first){
+    var keep = sel.value; sel.innerHTML=''; var o=document.createElement('option'); o.value=''; o.textContent=first; sel.appendChild(o);
+    items.forEach(function(t){ var x=document.createElement('option'); x.value=t; x.textContent=t; sel.appendChild(x); });
+    sel.value = keep;
+  }
+  function setMode(m){
+    S.mode = m; $('mOffice').setAttribute('aria-pressed', m==='OFFICE'); $('mVisit').setAttribute('aria-pressed', m==='VISIT');
+    $('vFields').hidden = m !== 'VISIT';
+    if (m==='VISIT'){ fillSelect($('vPurpose'), S.purposes, 'Choose purpose'); fillSelect($('vPlace'), S.places.concat(['Other (type below)']), 'Choose place / project'); }
+    refresh();
+  }
+  $('mOffice').onclick = function(){ setMode('OFFICE'); };
+  $('mVisit').onclick = function(){ setMode('VISIT'); };
+  $('vPlace').onchange = function(){ $('vOtherWrap').hidden = this.value !== 'Other (type below)'; };
+  function visitData(){
+    if (S.mode !== 'VISIT') return null;
+    var purpose=$('vPurpose').value, place=$('vPlace').value;
+    if (place === 'Other (type below)') place = $('vOther').value.trim();
+    if (!purpose){ showError('Choose the visit purpose.'); $('vPurpose').focus(); return false; }
+    if (!place){ showError('Choose or type the visit place.'); $('vPlace').focus(); return false; }
+    return { purpose:purpose, place:place, note:$('vNote').value.trim() };
+  }
+
+  // ---- Buttons: one IN and one OUT per day ----
+  function todayStatus(){
+    if (S.today && S.today.day === today()) return S.today;
+    return { day: today(), in:null, out:null };
   }
   function refresh(){
-    var perm = S.camOk && !!S.pos, ready = !!(S.group && S.emp && perm && !S.busy);
-    ['btnIn','btnOut','btnVisit'].forEach(function(id){ $(id).disabled = !ready; });
-    var last = lastToday(), ov = openVisit();
-    $('btnIn').classList.toggle('suggest', ready && !ov && last !== 'IN');
-    $('btnOut').classList.toggle('suggest', ready && !ov && last === 'IN');
-    $('btnVisit').classList.toggle('open', !!ov);
-    $('visitLbl').textContent = ov ? 'END VISIT' : 'VISIT / MEETING';
-    $('visitSub').textContent = ov ? ov.purpose + ' · ' + ov.place + ' · since ' + ov.time : 'Site visit, client meeting, outside work';
+    var perm = S.camOk && !!S.pos, ready = !!(S.group && S.emp && perm && !S.busy), t = todayStatus();
+    var canIn = ready && !t.in, canOut = ready && !!t.in && !t.out;
+    $('btnIn').disabled = !canIn; $('btnOut').disabled = !canOut;
+    $('btnIn').classList.toggle('donebtn', !!t.in); $('btnOut').classList.toggle('donebtn', !!t.out);
+    $('btnIn').classList.toggle('suggest', canIn); $('btnOut').classList.toggle('suggest', canOut);
+    $('inSub').innerHTML = t.in ? 'Done at <b>' + t.in + '</b>' : 'Start of day';
+    $('outSub').innerHTML = t.out ? 'Done at <b>' + t.out + '</b>' : 'End of day';
+    $('modeCard').hidden = !S.emp || !!(t.in && t.out);
     $('hint').textContent = S.busy ? 'Saving…' : !perm ? 'Allow camera and location to continue.' :
       !S.group ? 'Choose HO or SITE.' : !S.emp ? 'Pick your name.' :
-      ov ? 'You are on a visit. Tap END VISIT when you leave the place.' :
-      last === 'IN' ? 'You punched IN today. Tap OUT when you leave.' :
-      last === 'OUT' ? 'You punched OUT today.' : 'Tap IN to mark your attendance.';
+      t.in && t.out ? 'IN and OUT are done for today. See you tomorrow.' :
+      t.in ? 'IN done at ' + t.in + '. Tap OUT when you finish for the day.' : 'Tap IN to start your day.';
   }
 
-  // ---- Save an entry ----
-  function save(type, visit, done){
+  // ---- Save IN / OUT ----
+  function save(type){
     if (S.busy || !S.emp) return;
     if (!S.camOk || !S.pos){ permUI(); return; }
+    var t = todayStatus();
+    if ((type==='IN' && t.in) || (type==='OUT' && (!t.in || t.out))) { refresh(); return; }
+    var visit = visitData(); if (visit === false) return;
     var pin = $('pin').value.trim();
     if (S.needPin && !pin){ showError('Enter the PIN first.'); $('pin').focus(); return; }
     var photo = snap();
     if (!photo){ S.camOk=false; S.camErr='error'; permUI(); return; }
     showError(''); S.busy = true; refresh();
-    var btn = type==='IN' ? $('btnIn') : type==='OUT' ? $('btnOut') : $('btnVisit');
-    var label = btn.innerHTML; if (btn !== $('btnVisit')) btn.innerHTML = '<span class="spin"></span>'; else $('visitLbl').innerHTML = '<span class="spin"></span>';
-    call('submitPunch', { group:S.group, empId:S.emp.id, type:type, lat:S.pos.lat, lng:S.pos.lng, accuracy:S.pos.accuracy, pin:pin, photo:photo, visit:visit||null },
+    var btn = type==='IN' ? $('btnIn') : $('btnOut'), label = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>';
+    call('submitPunch', { deviceId:deviceId, group:S.group, empId:S.emp.id, type:type, mode:S.mode, visit:visit, lat:S.pos.lat, lng:S.pos.lng, accuracy:S.pos.accuracy, pin:pin, photo:photo },
       function(r){
         S.busy=false; btn.innerHTML=label;
         if (S.needPin) store.set('pin', pin);
+        S.today = { day: today(), in: r.today && r.today.in, out: r.today && r.today.out };
         var log = (store.get('log')||[]).filter(function(x){ return x.day===today(); });
-        log.push({ day:today(), emp:S.emp.id, name:S.emp.name, type:type, tag: type.indexOf('VISIT')===0 ? 'VISIT' : type,
-                   text: type==='VISIT_START' ? 'Visit start · '+visit.place : type==='VISIT_END' ? 'Visit end · '+visit.place : S.emp.name, time:r.time.slice(11) });
+        log.push({ day:today(), emp:S.emp.id, name:S.emp.name, type:type, text: visit ? 'Visit · ' + visit.place : (S.group==='HO'?'At office':'At site'), time:r.time.slice(11) });
         store.set('log', log);
-        if (done) done(r);
-        var col = type==='IN' ? 'var(--in)' : type==='OUT' ? 'var(--out)' : 'var(--visit)';
-        $('doneTick').style.background = col;
-        $('doneTitle').textContent = r.label + ' · ' + r.time.slice(11);
-        $('doneWho').textContent = r.name + ' · ' + r.group + (visit ? ' · ' + visit.purpose + ' · ' + visit.place : '') + (r.duration ? ' · ' + r.duration : '');
+        $('doneTick').style.background = type==='IN' ? 'var(--in)' : 'var(--out)';
+        $('doneTitle').textContent = type + ' marked · ' + r.time.slice(11);
+        $('doneWho').textContent = r.name + ' · ' + r.group + (r.visit ? ' · Visit: ' + r.visit : '');
         $('doneAddr').textContent = r.address;
         $('doneWhere').textContent = r.photoOk ? 'Saved to ClickUp' : 'Saved to ClickUp (photo upload failed – inform HR)';
-        $('punchArea').hidden = true; $('done').hidden = false; renderLog(); refresh();
+        $('vNote').value = '';
+        $('punchArea').hidden = true; $('modeCard').hidden = true; $('done').hidden = false; renderLog(); refresh();
       },
       function(e){
-        S.busy=false; btn.innerHTML=label; refresh();
+        S.busy=false; btn.innerHTML=label;
         var m = (e && e.message) || String(e);
+        if (/NOT_REGISTERED/.test(m)) { S.locked=false; store.set('lock', null); setEmp(null); showError('This phone is not registered (HR may have released it). Pick your name again.'); return; }
+        if (/ALREADY:/.test(m)) { var tm = m.match(/at (\d\d:\d\d)/); S.today = S.today && S.today.day===today() ? S.today : { day:today() };
+          if (/IN is already/.test(m)) S.today.in = tm ? tm[1] : 'earlier'; if (/OUT is already/.test(m)) S.today.out = tm ? tm[1] : 'earlier';
+          refresh(); showError(m.replace('ALREADY: ', '')); return; }
+        refresh();
         showError(/PIN/.test(m) ? 'Wrong PIN. Check with your supervisor.' :
           /network|NetworkError|Failed to fetch/i.test(m) ? 'No internet. Nothing was saved – try again when online.' : 'Not saved: '+m);
       });
@@ -462,31 +620,6 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   $('btnIn').onclick = function(){ save('IN'); };
   $('btnOut').onclick = function(){ save('OUT'); };
   $('backBtn').onclick = function(){ $('done').hidden = true; $('punchArea').hidden = false; refresh(); };
-
-  // ---- Visit ----
-  function fillSelect(sel, items, first){
-    sel.innerHTML=''; var o=document.createElement('option'); o.value=''; o.textContent=first; sel.appendChild(o);
-    items.forEach(function(t){ var x=document.createElement('option'); x.value=t; x.textContent=t; sel.appendChild(x); });
-  }
-  $('btnVisit').onclick = function(){
-    var ov = openVisit();
-    if (ov){ save('VISIT_END', { purpose:ov.purpose, place:ov.place, note:'', startedAt:ov.at, startTaskUrl:ov.url }, function(){ setOpenVisit(null); }); return; }
-    fillSelect($('vPurpose'), S.purposes, 'Choose purpose');
-    fillSelect($('vPlace'), S.places.concat(['Other (type below)']), 'Choose place / project');
-    $('vOther').value=''; $('vNote').value=''; $('vOtherWrap').hidden=true; $('vErr').hidden=true;
-    $('visitModal').hidden=false; $('vPurpose').focus();
-  };
-  $('vPlace').onchange = function(){ $('vOtherWrap').hidden = this.value !== 'Other (type below)'; };
-  $('vCancel').onclick = function(){ $('visitModal').hidden=true; };
-  $('visitForm').onsubmit = function(ev){
-    ev.preventDefault();
-    var purpose=$('vPurpose').value, place=$('vPlace').value, other=$('vOther').value.trim();
-    if (place === 'Other (type below)') place = other;
-    if (!purpose || !place){ $('vErr').textContent = !purpose ? 'Choose the purpose.' : 'Choose or type the place.'; $('vErr').hidden=false; return; }
-    var visit = { purpose:purpose, place:place, note:$('vNote').value.trim() };
-    $('visitModal').hidden=true;
-    save('VISIT_START', visit, function(r){ setOpenVisit({ day:today(), purpose:purpose, place:place, at:r.at, time:r.time.slice(11), url:r.url }); });
-  };
 
   function renderLog(){
     var log = (store.get('log')||[]).filter(function(r){ return r.day===today(); });
@@ -505,8 +638,15 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
       S.groups = cfg.groups || {}; S.needPin = cfg.needPin; S.purposes = cfg.purposes || []; S.places = cfg.places || [];
       $('pinCard').hidden = !S.needPin; if (S.needPin) $('pin').value = store.get('pin') || '';
       $('loadingEmp').hidden = true;
-      var g = store.get('group');
-      if (g === 'HO' || g === 'SITE') setGroup(g); else refresh();
+      S.today = cfg.today ? { day: today(), in: cfg.today.in, out: cfg.today.out } : null;
+      if (cfg.binding) applyLock(cfg.binding);
+      else {
+        if (store.get('lock')) showError('This phone was released by HR. Pick your name to register again.');
+        store.set('lock', null); S.locked = false;
+        var g = store.get('group');
+        if (g === 'HO' || g === 'SITE') { S.group = g; $('segHO').setAttribute('aria-pressed', g==='HO'); $('segSITE').setAttribute('aria-pressed', g==='SITE'); store.set('emp_'+g, null); setEmp(null); }
+        else refresh();
+      }
     },
     function(e){
       $('loadingEmp').hidden = true;
@@ -514,5 +654,6 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
     });
 })();
 </script>
-</body>
-</html>
+
+
+</body></html>

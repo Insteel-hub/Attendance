@@ -1,6 +1,6 @@
 // Insteel Attendance – service worker: makes the app installable and opens fast.
 // Punches always go to the network (never cached).
-const CACHE = 'insteel-att-v7';
+const CACHE = 'insteel-att-v8';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
                './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
