@@ -244,6 +244,11 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
     <p><b id="regName" style="color:var(--ink)"></b><br><span id="regCode"></span></p>
     <p>This phone will be registered to you. The name cannot be changed later from this phone. To change it, HR has to release the phone.</p>
     <div id="regErr" class="msg err" hidden></div>
+    <div id="regMove" hidden style="margin:10px 0">
+      <p>If this is the same person on their own phone, HR can move the registration here. The old phone ID stops working.</p>
+      <div class="field"><label for="regHrPin">HR PIN</label><input type="password" inputmode="numeric" id="regHrPin" autocomplete="off"></div>
+      <button class="btnP" type="button" id="regMoveBtn" style="margin-top:10px;width:100%">HR: move to this phone</button>
+    </div>
     <div class="row2"><button class="btn2" type="button" id="regNo">No, go back</button><button class="btnP" type="button" id="regYes" style="background:var(--in)">Yes, register</button></div>
   </div>
 </div>
@@ -290,7 +295,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
     function done(res){ if (res && res.ok) ok(res.data); else fail({ message: (res && res.error) || 'Unknown error' }); }
     function bad(e){ fail({ message: explain(e.message) }); }
     if (action === 'getConfig') { jsonp({ action:'getConfig', deviceId: deviceId }, 60000).then(done).catch(bad); return; }
-    if (action === 'register')  { jsonp({ action:'register', deviceId:data.deviceId, group:data.group, empId:data.empId, pin:data.pin||'' }, 45000).then(done).catch(bad); return; }
+    if (action === 'register')  { jsonp({ action:'register', deviceId:data.deviceId, group:data.group, empId:data.empId, pin:data.pin||'', adminPin:data.adminPin||'' }, 45000).then(done).catch(bad); return; }
     if (action === 'release')   { jsonp({ action:'release', deviceId:data.deviceId, adminPin:data.adminPin }, 45000).then(done).catch(bad); return; }
     // submitPunch: send the photo in small pieces, then the punch itself (all simple GET requests).
     var id = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -315,8 +320,13 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
     get: function(k){ try { return JSON.parse(localStorage.getItem('ins_att4_'+k)); } catch(e){ return null; } },
     set: function(k,v){ try { localStorage.setItem('ins_att4_'+k, JSON.stringify(v)); } catch(e){} }
   };
-  var deviceId = store.get('device');
-  if (!deviceId){ deviceId = 'd' + (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g,'') : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)); store.set('device', deviceId); }
+  // Phone ID: kept in storage AND a long-lived cookie, so clearing one of them doesn't make a "new phone".
+  function cookieGet(n){ try { var m = document.cookie.match('(?:^|; )' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : null; } catch(e){ return null; } }
+  function cookieSet(n,v){ try { document.cookie = n + '=' + encodeURIComponent(v) + '; max-age=315360000; path=/; SameSite=Lax; Secure'; } catch(e){} }
+  var deviceId = store.get('device') || cookieGet('ins_att_dev');
+  if (!deviceId){ deviceId = 'd' + (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g,'') : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)); }
+  store.set('device', deviceId); cookieSet('ins_att_dev', deviceId);
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){}
   var today = function(){ var d=new Date(); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); };
   function showError(t){ var e=$('error'); e.textContent=t||''; e.hidden=!t; if(t) e.scrollIntoView({behavior:'smooth',block:'nearest'}); }
 
@@ -493,7 +503,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   var pendingEmp = null;
   function askRegister(e){
     pendingEmp = e; $('regName').textContent = e.name; $('regCode').textContent = (e.code||'') + ' · ' + (S.group==='HO'?'Head Office':'Site');
-    $('regErr').hidden = true; $('regYes').disabled = false; $('regModal').hidden = false;
+    $('regErr').hidden = true; $('regMove').hidden = true; $('regHrPin').value = ''; $('regYes').disabled = false; $('regModal').hidden = false;
   }
   $('regNo').onclick = function(){ $('regModal').hidden = true; pendingEmp = null; };
   $('regYes').onclick = function(){
@@ -507,6 +517,22 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
       applyLock(b);
     }, function(err){
       $('regYes').innerHTML = 'Yes, register'; $('regYes').disabled = false;
+      $('regErr').textContent = err.message; $('regErr').hidden = false;
+      if (/already registered on another phone/i.test(err.message)) { $('regMove').hidden = false; $('regHrPin').focus(); }
+    });
+  };
+  // HR moves an existing registration to this phone (same employee, new phone ID).
+  $('regMoveBtn').onclick = function(){
+    if (!pendingEmp) return;
+    var hp = $('regHrPin').value.trim(), pin = $('pin').value.trim();
+    if (!hp){ $('regErr').textContent = 'Enter the HR PIN.'; $('regErr').hidden = false; return; }
+    $('regMoveBtn').disabled = true; $('regMoveBtn').innerHTML = '<span class="spin"></span>';
+    call('register', { deviceId:deviceId, group:S.group, empId:pendingEmp.id, pin:pin, adminPin:hp }, function(b){
+      $('regMoveBtn').disabled = false; $('regMoveBtn').innerHTML = 'HR: move to this phone'; $('regModal').hidden = true;
+      if (S.needPin) store.set('pin', pin);
+      applyLock(b);
+    }, function(err){
+      $('regMoveBtn').disabled = false; $('regMoveBtn').innerHTML = 'HR: move to this phone';
       $('regErr').textContent = err.message; $('regErr').hidden = false;
     });
   };
