@@ -13,7 +13,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500&display=swap" media="print" onload="this.media='all'">
 <style>
 /* Layout: single-column phone tool — header clock, HO/Site + employee, status, IN / OUT (office/site or visit), today's log */
 :root{
@@ -472,7 +473,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
 
   // ---- Permissions: popup until camera AND location are working ----
   function permUI(){
-    var both = S.camOk && !!S.pos;
+    var both = S.camOk && (!!S.pos || (S.locGranted && !S.locErr));
     var installStep = !$('instModal').hidden;
     $('permModal').hidden = both || installStep;
     $('permDiag').textContent = (S.camErrName || S.locErrName) ? 'Details: ' + [S.camErrName && 'camera ' + S.camErrName, S.locErrName && 'location ' + S.locErrName].filter(Boolean).join(', ') : '';
@@ -534,23 +535,37 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   function startGps(){
     if (!('geolocation' in navigator)){ S.locErr='unsupported'; permUI(); return; }
     if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
-    gpsWatch = navigator.geolocation.watchPosition(function(p){
+    if (!S.pos){ $('locT').textContent = 'Location: finding your position…'; }
+    // Quick first answer (Wi-Fi / mobile network or a recent fix) so the app is usable in a second or two;
+    // the precise GPS reading below replaces it as soon as it arrives.
+    navigator.geolocation.getCurrentPosition(function(p){
+      S.locGranted = true;
+      if (!S.pos || S.pos.accuracy > p.coords.accuracy) gotPos(p);
+    }, function(){}, { enableHighAccuracy:false, maximumAge:300000, timeout:8000 });
+    gpsWatch = navigator.geolocation.watchPosition(gotPos, function(err){
+      if (err.code === 3 && S.pos) return;                  // precise fix slow, but we already have a position
+      S.pos = null; S.locErr = err.code === 1 ? 'denied' : 'off'; S.locErrName = 'code ' + err.code;
+      $('locDot').className='dot bad'; $('locT').textContent = err.code===1 ? 'Location: not allowed' : 'Location: GPS off or no signal'; $('locS').textContent='';
+      permUI();
+    }, { enableHighAccuracy:true, maximumAge:15000, timeout:30000 });
+  }
+  function gotPos(p){
+    {
+      S.locGranted = true;
       S.pos = { lat:p.coords.latitude, lng:p.coords.longitude, accuracy:p.coords.accuracy }; S.locErr = null; S.locErrName = null;
       var acc = Math.round(p.coords.accuracy);
       $('locDot').className = 'dot ' + (acc <= 150 ? 'ok' : 'wait');
       $('locT').textContent = acc <= 150 ? 'Location: found' : 'Location: weak signal';
       $('locS').textContent = S.pos.lat.toFixed(5)+', '+S.pos.lng.toFixed(5)+'  ±'+acc+' m';
       permUI();
-    }, function(err){
-      S.pos = null; S.locErr = err.code === 1 ? 'denied' : 'off'; S.locErrName = 'code ' + err.code;
-      $('locDot').className='dot bad'; $('locT').textContent = err.code===1 ? 'Location: not allowed' : 'Location: GPS off or no signal'; $('locS').textContent='';
-      permUI();
-    }, { enableHighAccuracy:true, maximumAge:15000, timeout:30000 });
+    }
   }
   // Start automatically if already allowed earlier; otherwise wait for the button tap.
   if (navigator.permissions && navigator.permissions.query){
-    Promise.all(['camera','geolocation'].map(function(n){ return navigator.permissions.query({name:n}).then(function(r){ return r.state; }).catch(function(){ return 'prompt'; }); }))
-      .then(function(st){ if (st[0]==='granted') startCamera(); if (st[1]==='granted') startGps();
+    Promise.all(['camera','geolocation'].map(function(n){ return navigator.permissions.query({name:n}).then(function(r){
+        if (n === 'geolocation') r.onchange = function(){ if (r.state === 'granted'){ S.locGranted = true; S.locErr = null; startGps(); permUI(); } };
+        return r.state; }).catch(function(){ return 'prompt'; }); }))
+      .then(function(st){ if (st[0]==='granted') startCamera(); if (st[1]==='granted') { S.locGranted = true; startGps(); }
         if (st[0]==='denied') { S.camErr='denied'; } if (st[1]==='denied') { S.locErr='denied'; } permUI(); });
   }
   installUI(); permUI();
@@ -662,7 +677,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   function applyLock(b){
     var grp = b && S.groups[b.group], e = grp && grp.employees.filter(function(x){ return x.id===b.empId; })[0];
     S.binding = b || null; S.locked = !!e; store.set('lock', S.locked ? b : null);
-    if (e){ S.group = b.group; store.set('group', b.group); $('segHO').setAttribute('aria-pressed', b.group==='HO'); $('segSITE').setAttribute('aria-pressed', b.group==='SITE'); setEmp(e); loadMonth(); }
+    if (e){ S.group = b.group; store.set('group', b.group); $('segHO').setAttribute('aria-pressed', b.group==='HO'); $('segSITE').setAttribute('aria-pressed', b.group==='SITE'); setEmp(e); if (S.fresh) loadMonth(); }
     else if (b){ showError('This phone is registered to ' + b.name + ', but that name is no longer in the ClickUp list. Ask HR to release the phone.'); S.locked = true; setEmp(null); $('picker').hidden = true; $('hrBtn').hidden = false; }
   }
 
@@ -729,7 +744,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   }
   function outClosed(t){ return !!(t.in && !t.out && t.outUntil && Date.now() >= t.outUntil); }
   function refresh(){
-    var perm = S.camOk && !!S.pos, ready = !!(S.group && S.emp && perm && !S.busy), t = todayStatus(), closed = outClosed(t);
+    var perm = S.camOk && !!S.pos, ready = !!(S.group && S.emp && perm && !S.busy && S.fresh), t = todayStatus(), closed = outClosed(t);
     var canIn = ready && (!t.in || closed), canOut = ready && !!t.in && !t.out && !closed;
     $('btnIn').disabled = !canIn; $('btnOut').disabled = !canOut;
     $('btnIn').classList.toggle('donebtn', !!t.in && !closed); $('btnOut').classList.toggle('donebtn', !!t.out || closed);
@@ -744,7 +759,8 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
     $('duty').innerHTML = duty; $('duty').hidden = !duty;
     $('duty').className = 'duty ' + (t.in && !t.out && !closed ? 'on' : 'off');
     renderTimeline(t, closed);
-    $('hint').textContent = S.busy ? 'Saving…' : !perm ? 'Allow camera and location to continue.' :
+    $('hint').textContent = S.busy ? 'Saving…' : (S.camOk && !S.pos && S.locGranted && !S.locErr) ? 'Finding your location…' : !perm ? 'Allow camera and location to continue.' :
+      (S.emp && !S.fresh) ? 'Checking today\'s status…' :
       !S.group ? 'Choose HO or SITE.' : !S.emp ? 'Pick your name.' :
       t.in && t.out ? 'IN and OUT are done for today. See you tomorrow.' :
       closed ? 'OUT closed at ' + t.outUntilText + ' (IN was at ' + t.in + '). Tell HR about the missed OUT. You can mark a new IN.' :
@@ -810,8 +826,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
 
   // ---- Boot ----
   renderLog(); refresh();
-  call('getConfig', null,
-    function(cfg){
+  function applyCfg(cfg){
       S.groups = cfg.groups || {}; S.needPin = cfg.needPin; S.purposes = cfg.purposes || []; S.places = cfg.places || [];
       $('pinCard').hidden = !S.needPin; if (S.needPin) $('pin').value = store.get('pin') || '';
       $('loadingEmp').hidden = true;
@@ -824,6 +839,14 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
         if (g === 'HO' || g === 'SITE') { S.group = g; $('segHO').setAttribute('aria-pressed', g==='HO'); $('segSITE').setAttribute('aria-pressed', g==='SITE'); store.set('emp_'+g, null); setEmp(null); }
         else refresh();
       }
+  }
+  var cached = store.get('cfg');
+  if (cached && cached.groups) { try { cached.today = null; applyCfg(cached); } catch(e){} }   // instant screen from last visit
+  call('getConfig', null,
+    function(cfg){
+      S.fresh = true;
+      try { store.set('cfg', { groups: cfg.groups, needPin: cfg.needPin, purposes: cfg.purposes, places: cfg.places, binding: cfg.binding }); } catch(e){}
+      applyCfg(cfg); refresh();
     },
     function(e){
       $('loadingEmp').hidden = true;
