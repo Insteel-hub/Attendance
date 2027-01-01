@@ -256,6 +256,21 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </div>
 
+<!-- Step 1: install the app (shown first when opened in a browser) -->
+<div class="modal" id="instModal" role="dialog" aria-modal="true" aria-labelledby="instTitle" hidden>
+  <div class="sheet">
+    <div style="display:flex;gap:14px;align-items:center">
+      <img src="icon-192.png" alt="" width="56" height="56" style="border-radius:14px;flex:none">
+      <div><h2 id="instTitle">Install the app</h2><p style="margin:2px 0 0">Insteel Attendance</p></div>
+    </div>
+    <p id="instText">Install the app on this phone. It opens from your home screen like a normal app, and attendance works best there.</p>
+    <ol class="steps" id="instSteps" hidden></ol>
+    <button class="btnP" id="instBtn" type="button" style="background:var(--in)" hidden>Install app</button>
+    <a class="btnP" id="instChrome" hidden style="text-align:center;text-decoration:none;display:block;background:var(--in)">Open in Chrome</a>
+    <button class="btn2" id="instSkip" type="button">Continue in browser</button>
+  </div>
+</div>
+
 <!-- Permission popup: blocks the app until camera + location are allowed -->
 <div class="modal" id="permModal" role="dialog" aria-modal="true" aria-labelledby="permTitle">
   <div class="sheet">
@@ -403,26 +418,51 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   var inApp = /WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|Snapchat|; wv\)|GSA\//.test(ua);
   var isAndroid = /Android/.test(ua);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register("sw.js").catch(function(){});
+  var installed = false;
   function installUI(){
     var skipped = store.get('skipInstall');
-    var show = !standalone && !skipped && (!!deferredPrompt || isIOS);
-    $('installBox').hidden = !show;
-    $('installBtn').hidden = !deferredPrompt;
-    if (isIOS && !standalone) $('installText').innerHTML = 'In <b>Safari</b> tap the <b>Share</b> button, then <b>Add to Home Screen</b>. Open the app from the new icon. (Chrome on iPhone also: Share › Add to Home Screen.)';
-    if (!standalone && !skipped && inApp) {
-      $('installBox').hidden = false; $('installBtn').hidden = true;
-      $('installText').innerHTML = 'This link opened inside WhatsApp / another app, where apps cannot be installed. ' +
-        (isAndroid ? 'Tap <b>Open in Chrome</b> below, then install from Chrome.' : 'Tap ⋯ / Share and choose <b>Open in Safari</b>, then install from Safari.');
-      if (isAndroid) { $('chromeLink').hidden = false; $('chromeLink').href = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end'; }
-    }
-    if (!standalone && !skipped && !inApp && !deferredPrompt && isAndroid) {
-      $('installBox').hidden = false;
-      $('installText').innerHTML = 'If no Install button appears: open the Chrome menu <b>⋮</b> › <b>Install app</b> or <b>Add to Home screen</b>. Samsung Internet: menu › <b>Add page to</b> › <b>Home screen</b>. If it says "can\'t install", use <b>Add to Home screen</b> – the app works the same.';
+    var show = !standalone && !skipped;
+    $('installBox').hidden = true;                          // old in-popup box is no longer used
+    $('instModal').hidden = !show;
+    if (show) {
+      var steps = $('instSteps'), btn = $('instBtn');
+      steps.hidden = true; steps.innerHTML = ''; btn.hidden = true; $('instChrome').hidden = true;
+      $('instSkip').textContent = 'Continue in browser';
+      function setSteps(list){ steps.innerHTML = list.map(function(s){ return '<li>' + s + '</li>'; }).join(''); steps.hidden = false; }
+      if (installed) {
+        $('instText').innerHTML = '<b>Installed.</b> Open <b>Attendance</b> from your home screen and mark attendance there.';
+        $('instSkip').textContent = 'Continue here instead';
+      } else if (deferredPrompt) {
+        $('instText').textContent = 'Install the app on this phone. It opens from your home screen like a normal app, and attendance works best there.';
+        btn.hidden = false; btn.disabled = false; btn.textContent = 'Install app';
+      } else if (inApp) {
+        $('instText').textContent = 'This link opened inside WhatsApp or another app, where the app cannot be installed.';
+        if (isAndroid) { $('instChrome').hidden = false; $('instChrome').href = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
+          setSteps(['Tap <b>Open in Chrome</b> below.', 'Install the app from Chrome.']); }
+        else setSteps(['Tap <b>⋯</b> or <b>Share</b> and choose <b>Open in Safari</b>.', 'In Safari tap <b>Share</b> › <b>Add to Home Screen</b>.']);
+      } else if (isIOS) {
+        $('instText').textContent = 'Add the app to your home screen:';
+        setSteps(['Tap the <b>Share</b> button (square with arrow) at the bottom.', 'Choose <b>Add to Home Screen</b>, then <b>Add</b>.', 'Open <b>Attendance</b> from the new icon.']);
+      } else if (isAndroid) {
+        $('instText').textContent = 'Add the app to your home screen:';
+        setSteps(['Tap the Chrome menu <b>⋮</b> (top right).', 'Tap <b>Install app</b> or <b>Add to Home screen</b>.', 'Open <b>Attendance</b> from the new icon.',
+                  'Already installed? Open <b>Attendance</b> from your home screen.']);
+      } else {
+        $('instText').textContent = 'On a computer, use the install icon in the address bar, or continue in the browser.';
+      }
     }
     if (typeof permUI === 'function' && $('permT' + 'itle')) permUI();
   }
   window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferredPrompt = e; installUI(); permUI(); });
-  window.addEventListener('appinstalled', function(){ deferredPrompt = null; store.set('skipInstall', true); installUI(); });
+  window.addEventListener('appinstalled', function(){ deferredPrompt = null; installed = true; installUI(); });
+  $('instBtn').onclick = function(){
+    if (!deferredPrompt) { installUI(); return; }
+    $('instBtn').disabled = true;
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(function(c){ if (c && c.outcome === 'accepted') installed = true; })
+      .finally(function(){ deferredPrompt = null; installUI(); });
+  };
+  $('instSkip').onclick = function(){ store.set('skipInstall', true); installUI(); };
   $('installBtn').onclick = function(){
     if (!deferredPrompt) return;
     deferredPrompt.prompt();
@@ -433,8 +473,8 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbz5BKalWvK3kgvfYQaw0uleHM
   // ---- Permissions: popup until camera AND location are working ----
   function permUI(){
     var both = S.camOk && !!S.pos;
-    var wantInstall = !$('installBox').hidden;
-    $('permModal').hidden = both && !wantInstall;
+    var installStep = !$('instModal').hidden;
+    $('permModal').hidden = both || installStep;
     $('permDiag').textContent = (S.camErrName || S.locErrName) ? 'Details: ' + [S.camErrName && 'camera ' + S.camErrName, S.locErrName && 'location ' + S.locErrName].filter(Boolean).join(', ') : '';
     $('pCam').textContent = S.camOk ? 'Allowed' : (S.camErr ? 'Blocked' : 'Needed');
     $('pCam').className = S.camOk ? 'ok' : (S.camErr ? 'no' : '');
